@@ -13,6 +13,7 @@ const formatSelect = document.getElementById("format-select");
 const bgInput = document.getElementById("bg-input");
 const viewSelect = document.getElementById("view-select");
 const datatypesCheck = document.getElementById("datatypes-check");
+const denormalizeCheck = document.getElementById("denormalize-check");
 const fetchBtn = document.getElementById("fetch-btn");
 const renderBtn = document.getElementById("render-btn");
 const errorMsg = document.getElementById("error-msg");
@@ -34,6 +35,7 @@ const plantumlLink = document.getElementById("plantuml-link");
   const bg = params.get("bg");
   const view = params.get("view");
   const datatypes = params.get("datatypes");
+  const denormalize = params.get("denormalize");
 
   if (format && ["svg", "png", "txt"].includes(format)) {
     formatSelect.value = format;
@@ -46,6 +48,9 @@ const plantumlLink = document.getElementById("plantuml-link");
   }
   if (datatypes === "true" || datatypes === "1") {
     datatypesCheck.checked = true;
+  }
+  if (denormalize === "true" || denormalize === "1") {
+    denormalizeCheck.checked = true;
   }
 
   if (url) {
@@ -133,6 +138,7 @@ function render(fhirJson) {
     bg: bgInput.value,
     view: view,
     datatypes: datatypesCheck.checked,
+    denormalize: denormalizeCheck.checked,
   };
   const uml = fhirToPlantUML(fhirJson, options);
   const format = formatSelect.value; // svg | png | txt
@@ -205,14 +211,21 @@ function fhirToPlantUML(fhirJson, options = {}) {
   // Build a set of differential paths for snapshot mode styling
   const diffPaths = new Set();
   if (options.view === "snapshot" && fhirJson.differential && fhirJson.differential.element) {
-    for (const el of fhirJson.differential.element) {
+    const diffElements = options.denormalize
+      ? denormalizeElements(fhirJson.differential.element)
+      : fhirJson.differential.element;
+    for (const el of diffElements) {
       diffPaths.add(el.path);
     }
   }
 
-  const elements = options.view === "snapshot"
+  const rawElements = options.view === "snapshot"
     ? fhirJson.snapshot.element
     : fhirJson.differential.element;
+
+  const elements = options.denormalize
+    ? denormalizeElements(rawElements)
+    : rawElements;
 
   for (const el of elements) {
     const parts = el.path.split(".");
@@ -241,6 +254,109 @@ function fhirToPlantUML(fhirJson, options = {}) {
   lines.push("}");
   lines.push("@enduml");
   return lines.join("\n");
+}
+
+// ---- openEHR denormalization ----
+// Flattens openEHR-style sliced "items"/"value" into normal-looking elements.
+//
+// openEHR pattern (all slices share the SAME path):
+//   CLUSTER.items       (slicing def, no sliceName)
+//   CLUSTER.items       sliceName=at0001, short="Symptom/Sign name"  ← slice 1
+//   CLUSTER.items.value type=DV_TEXT                                  ← slice 1's type
+//   CLUSTER.items       sliceName=at0151, short="Body site"          ← slice 2
+//   CLUSTER.items.value type=DV_TEXT                                  ← slice 2's type
+//
+// Scope boundary: next element with the same path + a sliceName, or
+// an element whose path doesn't extend from the slice's path.
+
+function denormalizeElements(elements) {
+  const result = [];
+  let i = 0;
+
+  while (i < elements.length) {
+    const el = elements[i];
+    const lastPart = el.path.split(".").pop();
+
+    // Skip slicing definitions (has .slicing, no sliceName)
+    if (el.slicing && !el.sliceName) {
+      i++;
+      continue;
+    }
+
+    // Named items slice → denormalize
+    if (el.sliceName && lastPart === "items") {
+      i = emitDenormalizedSlice(elements, i, el.path.split(".").slice(0, -1).join("."), result);
+      continue;
+    }
+
+    // Regular element — pass through
+    result.push(el);
+    i++;
+  }
+
+  return result;
+}
+
+// Process one named items slice starting at index i. Returns the next index to process.
+function emitDenormalizedSlice(elements, i, parentPath, result) {
+  const el = elements[i];
+  const slicePath = el.path; // e.g. CLUSTER.items
+  const displayName = (el.short || el.sliceName).replace(/\s+/g, " ");
+  const newPath = parentPath + "." + displayName;
+
+  // Scan children: collect .value types, and recurse into nested .items slices
+  const valueTypes = [];
+  let j = i + 1;
+
+  while (j < elements.length) {
+    const child = elements[j];
+
+    // Stop at next sibling slice (same path, has sliceName)
+    if (child.path === slicePath && child.sliceName) break;
+    // Stop if we've left scope (path doesn't extend from slicePath)
+    if (!child.path.startsWith(slicePath + ".") && child.path !== slicePath) break;
+
+    // Skip nested slicing definitions
+    if (child.slicing && !child.sliceName) {
+      j++;
+      continue;
+    }
+
+    // Nested items slice (e.g. items.items with sliceName) → recurse
+    if (child.sliceName && child.path.split(".").pop() === "items") {
+      j = emitDenormalizedSlice(elements, j, newPath, result);
+      continue;
+    }
+
+    // Direct .value child → collect type
+    if (child.path === slicePath + ".value" && child.type && child.type.length > 0) {
+      for (const t of child.type) valueTypes.push(t);
+    }
+
+    j++;
+  }
+
+  result.push({
+    path: newPath,
+    min: el.min !== undefined ? el.min : 0,
+    max: el.max || "*",
+    type: deduplicateTypes(valueTypes).length > 0 ? deduplicateTypes(valueTypes) : el.type,
+  });
+
+  return j;
+}
+
+function deduplicateTypes(types) {
+  const unique = [];
+  const seen = new Set();
+  for (const t of types) {
+    const name = resolveTypeName(t);
+    if (!seen.has(name)) {
+      seen.add(name);
+      unique.push(t);
+    }
+  }
+  return unique;
 }
 
 // ---- Type name resolution ----
