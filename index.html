@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Modelgram – FHIR Logical Model Diagram Converter</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Modelgram</h1>
+    <p class="subtitle">FHIR Logical Model &rarr; Diagram</p>
+  </header>
+
+  <main>
+    <!-- Input section -->
+    <section id="input-section">
+      <div class="input-row">
+        <label for="url-input">Logical Model URL</label>
+        <div class="url-row">
+          <input type="text" id="url-input" placeholder="https://example.org/StructureDefinition/MyModel.json">
+          <button id="fetch-btn">Fetch &amp; Render</button>
+        </div>
+      </div>
+
+      <div class="separator">or paste JSON</div>
+
+      <div class="input-row">
+        <label for="json-input">Logical Model JSON</label>
+        <textarea id="json-input" rows="10" placeholder='{"name":"MyModel","differential":{"element":[...]}}'></textarea>
+      </div>
+
+      <div class="options-row">
+        <div class="option">
+          <label for="format-select">Format</label>
+          <select id="format-select">
+            <option value="svg" selected>SVG</option>
+            <option value="png">PNG</option>
+            <option value="txt">Text (ASCII)</option>
+          </select>
+        </div>
+        <div class="option">
+          <label for="bg-input">Background</label>
+          <input type="color" id="bg-input" value="#B5E8F7">
+        </div>
+        <div class="option">
+          <label for="view-select">View</label>
+          <select id="view-select">
+            <option value="differential" selected>Differential</option>
+            <option value="snapshot">Snapshot</option>
+          </select>
+        </div>
+        <div class="option checkbox-option">
+          <label>
+            <input type="checkbox" id="datatypes-check">
+            Include datatypes
+          </label>
+        </div>
+        <button id="render-btn">Render from JSON</button>
+      </div>
+    </section>
+
+    <!-- Error display -->
+    <div id="error-msg" class="error hidden"></div>
+
+    <!-- PlantUML source (collapsible) -->
+    <details id="puml-section" class="hidden">
+      <summary>PlantUML source</summary>
+      <pre id="puml-source"></pre>
+      <button id="copy-puml-btn" class="small-btn">Copy to clipboard</button>
+    </details>
+
+    <!-- Result section -->
+    <section id="result-section" class="hidden">
+      <h2>Result</h2>
+      <div id="result-container"></div>
+      <div class="result-actions">
+        <a id="download-link" class="btn" download>Download</a>
+        <a id="plantuml-link" class="btn" target="_blank" rel="noopener">Open in PlantUML</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Powered by <a href="https://www.plantuml.com" target="_blank" rel="noopener">PlantUML</a>. Source on <a href="https://github.com/" target="_blank" rel="noopener">GitHub</a>.</p>
+  </footer>
+
+  <script src="modelgram.js"></script>
+
+  <!-- GoatCounter – privacy-friendly analytics (no cookies, GDPR-friendly) -->
+  <!-- Replace YOURCODE with your GoatCounter site code from https://www.goatcounter.com -->
+  <script data-goatcounter="https://costateixeira.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
