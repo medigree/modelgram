@@ -359,9 +359,9 @@ function fhirToXMI(fhirJson, options = {}) {
   }
 
   // Emit XMI — two flavors: Papyrus (Eclipse UML2) or EA (OMG UML 2.1)
-  return options.xmiFlavor === "ea"
-    ? emitXmiEA(modelName, rootId, classes)
-    : emitXmiPapyrus(modelName, rootId, classes);
+  return options.xmiFlavor === "papyrus"
+    ? emitXmiPapyrus(modelName, rootId, classes)
+    : emitXmiEA(modelName, rootId, classes);
 }
 
 // Papyrus / Eclipse UML2 — uml:Model as document root
