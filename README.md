@@ -1,12 +1,10 @@
 # Modelgram
 
-**Live app: [medigree.github.io/modelgram](https://medigree.github.io/modelgram/)**
-
-[![CAI Badge C0:A2](https://img.shields.io/badge/CAI-C0%3AA2-2A9D8F?style=flat)](https://medigree.github.io/CAIndex?c=0&a=2)
-
-> **AI-assisted content disclosure.** This project (code and documentation) is classified **C0:A2** on the [CAI Badge](https://medigree.github.io/CAIndex) scale — human-originated conception (ideas, structure, design decisions, corrections) with AI-drafted authorship (code and prose produced by Claude under direction).
+**Live app: [medigree.github.io/modelgram](https://medigree.github.io/modelgram/)** · Repo: [github.com/medigree/modelgram](https://github.com/medigree/modelgram)
 
 Convert FHIR Logical Models (`StructureDefinition` JSON) into visual diagrams or exportable UML models — directly in your browser, no install required.
+
+<sub>AI-assisted — classified [**C0:A2**](https://medigree.github.io/CAIndex?c=0&a=2) on the [CAI Badge](https://medigree.github.io/CAIndex) scale: human-originated ideas, AI-drafted code and prose. Included for transparency about provenance.</sub>
 
 ---
 
