@@ -14,6 +14,105 @@
   </header>
 
   <main>
+    <!-- How to use (collapsible) -->
+    <details id="help-section">
+      <summary>How to use</summary>
+
+      <div class="help-content">
+        <p>
+          Modelgram converts FHIR Logical Models (<code>StructureDefinition</code> JSON) into visual diagrams via PlantUML,
+          or exports them to XMI for UML tools like Papyrus or Enterprise Architect.
+        </p>
+
+        <h3>Quick start</h3>
+        <ol>
+          <li>Paste a URL to a FHIR Logical Model JSON file, or paste the JSON directly</li>
+          <li>Choose a format and options</li>
+          <li>Click <strong>Fetch &amp; Render</strong> or <strong>Render from JSON</strong></li>
+        </ol>
+
+        <h3>URL parameters</h3>
+        <p>
+          All inputs can be set via URL query string — useful for linking, embedding, or sharing.
+          Parameters can be combined.
+        </p>
+
+        <table class="help-table">
+          <thead>
+            <tr><th>Parameter</th><th>Values</th><th>Description</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>url</code></td>
+              <td>any URL</td>
+              <td>URL of a FHIR Logical Model JSON. Auto-fetches and renders. Falls back to a CORS proxy if the source doesn't allow direct fetch.</td>
+            </tr>
+            <tr>
+              <td><code>json</code></td>
+              <td>URL-encoded JSON</td>
+              <td>Inline JSON model (alternative to <code>url</code>).</td>
+            </tr>
+            <tr>
+              <td><code>format</code></td>
+              <td><code>svg</code> (default), <code>png</code>, <code>txt</code>, <code>xmi</code></td>
+              <td>Output format. SVG/PNG are diagrams via PlantUML; TXT is ASCII art; XMI is UML for import into modeling tools.</td>
+            </tr>
+            <tr>
+              <td><code>xmi</code></td>
+              <td><code>papyrus</code> (default), <code>ea</code></td>
+              <td>XMI flavor. Only used when <code>format=xmi</code>.</td>
+            </tr>
+            <tr>
+              <td><code>view</code></td>
+              <td><code>differential</code> (default), <code>snapshot</code></td>
+              <td>Show only what the model adds/changes, or the full element set including inherited. In snapshot view, inherited elements are italic and overridden ones are bold.</td>
+            </tr>
+            <tr>
+              <td><code>datatypes</code></td>
+              <td><code>true</code> or <code>1</code></td>
+              <td>Include element datatypes in the output (e.g. <code>&lt;&lt;CodeableConcept&gt;&gt;</code>).</td>
+            </tr>
+            <tr>
+              <td><code>denormalize</code></td>
+              <td><code>true</code> or <code>1</code></td>
+              <td>Flatten openEHR-style sliced models (<code>items</code> slices with <code>short</code> names) into normal-looking logical elements.</td>
+            </tr>
+            <tr>
+              <td><code>bg</code></td>
+              <td>hex color (with or without <code>#</code>)</td>
+              <td>Class box background color. Default is ArchiMate Application Layer blue (<code>#B5E8F7</code>).</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>Example URLs</h3>
+        <ul class="examples">
+          <li>
+            <strong>Quick render as SVG</strong><br>
+            <code>?url=https://.../StructureDefinition-MyModel.json</code>
+          </li>
+          <li>
+            <strong>Snapshot view with datatypes as PNG</strong><br>
+            <code>?url=...&amp;view=snapshot&amp;datatypes=true&amp;format=png</code>
+          </li>
+          <li>
+            <strong>openEHR-style model, denormalized with types</strong><br>
+            <code>?url=https://build.fhir.org/ig/HL7/fhir-symptoms-ig/en/StructureDefinition-openEHR-EHR-CLUSTER.symptom-sign.v2.json&amp;denormalize=true&amp;datatypes=true</code>
+          </li>
+          <li>
+            <strong>Export to XMI for Enterprise Architect</strong><br>
+            <code>?url=...&amp;format=xmi&amp;xmi=ea&amp;denormalize=true</code>
+          </li>
+        </ul>
+
+        <h3>Using the XMI output</h3>
+        <ul>
+          <li><strong>Papyrus:</strong> save the file as <code>.uml</code>, copy into your Papyrus project, double-click — accept the prompt to create <code>.di</code>/<code>.notation</code> wrappers. Right-click the model → <em>New Diagram &gt; Class Diagram</em>, drag classes onto the canvas, then right-click → <em>Filters &gt; Show/Hide Contents</em> to reveal attributes.</li>
+          <li><strong>Enterprise Architect:</strong> right-click a package in Project Browser → <em>Import/Export &gt; Import Model from XMI</em>. Use <code>xmi=ea</code> flavor for best compatibility.</li>
+        </ul>
+      </div>
+    </details>
+
     <!-- Input section -->
     <section id="input-section">
       <div class="input-row">
@@ -38,6 +137,14 @@
             <option value="svg" selected>SVG</option>
             <option value="png">PNG</option>
             <option value="txt">Text (ASCII)</option>
+            <option value="xmi">XMI (UML)</option>
+          </select>
+        </div>
+        <div class="option" id="xmi-flavor-option" style="display:none;">
+          <label for="xmi-flavor-select">XMI flavor</label>
+          <select id="xmi-flavor-select">
+            <option value="papyrus" selected>Papyrus / Eclipse UML2</option>
+            <option value="ea">Enterprise Architect (OMG)</option>
           </select>
         </div>
         <div class="option">
@@ -60,9 +167,12 @@
         <div class="option checkbox-option">
           <label>
             <input type="checkbox" id="denormalize-check">
-            Denormalize slicing
+            Denormalize openEHR-FHIR slicing
           </label>
         </div>
+      </div>
+
+      <div class="render-row">
         <button id="render-btn">Render from JSON</button>
       </div>
     </section>
@@ -79,12 +189,14 @@
 
     <!-- Result section -->
     <section id="result-section" class="hidden">
-      <h2>Result</h2>
-      <div id="result-container"></div>
-      <div class="result-actions">
-        <a id="download-link" class="btn" download>Download</a>
-        <a id="plantuml-link" class="btn" target="_blank" rel="noopener">Open in PlantUML</a>
+      <div class="result-header">
+        <h2>Result</h2>
+        <div class="result-actions">
+          <a id="download-link" class="btn" download>Download</a>
+          <a id="plantuml-link" class="btn" target="_blank" rel="noopener">Open in PlantUML</a>
+        </div>
       </div>
+      <div id="result-container"></div>
     </section>
   </main>
 

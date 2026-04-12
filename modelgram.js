@@ -14,6 +14,8 @@ const bgInput = document.getElementById("bg-input");
 const viewSelect = document.getElementById("view-select");
 const datatypesCheck = document.getElementById("datatypes-check");
 const denormalizeCheck = document.getElementById("denormalize-check");
+const xmiFlavorSelect = document.getElementById("xmi-flavor-select");
+const xmiFlavorOption = document.getElementById("xmi-flavor-option");
 const fetchBtn = document.getElementById("fetch-btn");
 const renderBtn = document.getElementById("render-btn");
 const errorMsg = document.getElementById("error-msg");
@@ -36,9 +38,13 @@ const plantumlLink = document.getElementById("plantuml-link");
   const view = params.get("view");
   const datatypes = params.get("datatypes");
   const denormalize = params.get("denormalize");
+  const xmiFlavor = params.get("xmi");
 
-  if (format && ["svg", "png", "txt"].includes(format)) {
+  if (format && ["svg", "png", "txt", "xmi"].includes(format)) {
     formatSelect.value = format;
+  }
+  if (xmiFlavor && ["papyrus", "ea"].includes(xmiFlavor)) {
+    xmiFlavorSelect.value = xmiFlavor;
   }
   if (bg) {
     bgInput.value = bg.startsWith("#") ? bg : `#${bg}`;
@@ -77,6 +83,16 @@ urlInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") fetchAndRender();
 });
 
+// Show/hide XMI flavor selector and update button caption based on format
+function syncFormatUI() {
+  const isXmi = formatSelect.value === "xmi";
+  xmiFlavorOption.style.display = isXmi ? "" : "none";
+  renderBtn.textContent = isXmi ? "Export XMI" : "Render from JSON";
+  fetchBtn.textContent = isXmi ? "Fetch & Export" : "Fetch & Render";
+}
+formatSelect.addEventListener("change", syncFormatUI);
+syncFormatUI();
+
 // ---- Core flow ----
 
 async function fetchAndRender() {
@@ -103,7 +119,7 @@ async function fetchAndRender() {
     showError(`Failed to fetch: ${err.message}`);
   } finally {
     fetchBtn.disabled = false;
-    fetchBtn.textContent = "Fetch & Render";
+    syncFormatUI();
   }
 }
 
@@ -139,19 +155,42 @@ function render(fhirJson) {
     view: view,
     datatypes: datatypesCheck.checked,
     denormalize: denormalizeCheck.checked,
+    xmiFlavor: xmiFlavorSelect.value,
   };
+  const format = formatSelect.value; // svg | png | txt | xmi
+
+  // Show result
+  resultContainer.innerHTML = "";
+  resultSection.classList.remove("hidden");
+
+  // XMI — generate directly from FHIR JSON, bypass PlantUML
+  if (format === "xmi") {
+    const xmi = fhirToXMI(fhirJson, options);
+    const pre = document.createElement("pre");
+    pre.textContent = xmi;
+    resultContainer.appendChild(pre);
+
+    const blob = new Blob([xmi], { type: "application/xml" });
+    const blobUrl = URL.createObjectURL(blob);
+    downloadLink.href = blobUrl;
+    downloadLink.download = `${fhirJson.name}.xmi`;
+    plantumlLink.href = "#";
+    plantumlLink.style.display = "none";
+
+    pumlSource.textContent = "";
+    pumlSection.classList.add("hidden");
+    return;
+  }
+
+  // All other formats go via PlantUML
+  plantumlLink.style.display = "";
   const uml = fhirToPlantUML(fhirJson, options);
-  const format = formatSelect.value; // svg | png | txt
   const encoded = encodePlantUML(uml);
   const diagramUrl = `${PLANTUML_SERVER}/${format}/~1${encoded}`;
 
   // Show PlantUML source
   pumlSource.textContent = uml;
   pumlSection.classList.remove("hidden");
-
-  // Show result
-  resultContainer.innerHTML = "";
-  resultSection.classList.remove("hidden");
 
   if (format === "svg" || format === "png") {
     const img = document.createElement("img");
@@ -254,6 +293,137 @@ function fhirToPlantUML(fhirJson, options = {}) {
   lines.push("}");
   lines.push("@enduml");
   return lines.join("\n");
+}
+
+// ---- FHIR → XMI (UML 2.5 class model) ----
+
+function fhirToXMI(fhirJson, options = {}) {
+  const rawElements = options.view === "snapshot"
+    ? fhirJson.snapshot.element
+    : fhirJson.differential.element;
+  const elements = options.denormalize
+    ? denormalizeElements(rawElements)
+    : rawElements;
+
+  const modelName = fhirJson.name;
+  const rootId = xmiId(modelName);
+
+  // Collect class hierarchy: map path → { id, name, attrs:[], childClasses:[] }
+  // The root class is named after fhirJson.name.
+  // Nested elements become attributes; complex ones (those with sub-elements) become nested classes.
+
+  // First, compute which paths have sub-elements (beyond the root) → they become classes
+  const paths = elements.map((e) => e.path);
+  const hasChildren = new Set();
+  for (const p of paths) {
+    const idx = p.lastIndexOf(".");
+    if (idx > 0) hasChildren.add(p.substring(0, idx));
+  }
+
+  // Build class registry
+  const classes = new Map();
+  classes.set(modelName, { id: rootId, name: modelName, attrs: [] });
+
+  // Register classes for elements that have children
+  for (const p of hasChildren) {
+    if (p === modelName) continue;
+    classes.set(p, { id: xmiId(p), name: lastSegment(p), attrs: [] });
+  }
+
+  // Add attributes to their parent class
+  for (const el of elements) {
+    const parts = el.path.split(".");
+    if (parts.length < 2) continue;
+    const parentPath = parts.slice(0, -1).join(".");
+    const attrName = parts[parts.length - 1];
+    const parentClass = classes.get(parentPath);
+    if (!parentClass) continue;
+
+    // Determine type name
+    let typeName = "";
+    if (el.type && el.type.length > 0) {
+      typeName = el.type.map((t) => resolveTypeName(t)).join(" | ");
+    } else if (classes.has(el.path)) {
+      // Complex (nested class)
+      typeName = classes.get(el.path).name;
+    }
+
+    parentClass.attrs.push({
+      id: xmiId(el.path) + "_attr",
+      name: attrName,
+      type: typeName,
+      min: el.min !== undefined ? el.min : 0,
+      max: el.max || "1",
+      doc: el.short || el.definition || "",
+    });
+  }
+
+  // Emit XMI — two flavors: Papyrus (Eclipse UML2) or EA (OMG UML 2.1)
+  return options.xmiFlavor === "ea"
+    ? emitXmiEA(modelName, rootId, classes)
+    : emitXmiPapyrus(modelName, rootId, classes);
+}
+
+// Papyrus / Eclipse UML2 — uml:Model as document root
+function emitXmiPapyrus(modelName, rootId, classes) {
+  const lines = [];
+  lines.push('<?xml version="1.0" encoding="UTF-8"?>');
+  lines.push('<uml:Model xmi:version="20131001" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:uml="http://www.eclipse.org/uml2/5.0.0/UML" ' +
+    `xmi:id="${rootId}_model" name="${xmlEscape(modelName)}">`);
+  emitClasses(lines, classes, "  ");
+  lines.push(`</uml:Model>`);
+  return lines.join("\n");
+}
+
+// Enterprise Architect — OMG UML 2.1, xmi:XMI wrapper, explicit Package
+function emitXmiEA(modelName, rootId, classes) {
+  const lines = [];
+  lines.push('<?xml version="1.0" encoding="UTF-8"?>');
+  lines.push('<xmi:XMI xmi:version="2.1" xmlns:xmi="http://schema.omg.org/spec/XMI/2.1" xmlns:uml="http://schema.omg.org/spec/UML/2.1">');
+  lines.push(`  <xmi:Documentation exporter="Modelgram" exporterVersion="1.0"/>`);
+  lines.push(`  <uml:Model xmi:type="uml:Model" xmi:id="${rootId}_model" name="EA_Model" visibility="public">`);
+  lines.push(`    <packagedElement xmi:type="uml:Package" xmi:id="${rootId}_pkg" name="${xmlEscape(modelName)}" visibility="public">`);
+  emitClasses(lines, classes, "      ");
+  lines.push(`    </packagedElement>`);
+  lines.push(`  </uml:Model>`);
+  lines.push(`</xmi:XMI>`);
+  return lines.join("\n");
+}
+
+// Shared class emitter with configurable indentation
+function emitClasses(lines, classes, indent) {
+  for (const cls of classes.values()) {
+    lines.push(`${indent}<packagedElement xmi:type="uml:Class" xmi:id="${cls.id}" name="${xmlEscape(cls.name)}">`);
+    for (const attr of cls.attrs) {
+      const upper = attr.max === "*" ? "*" : String(attr.max);
+      lines.push(`${indent}  <ownedAttribute xmi:id="${attr.id}" name="${xmlEscape(attr.name)}" visibility="public">`);
+      lines.push(`${indent}    <lowerValue xmi:type="uml:LiteralInteger" xmi:id="${attr.id}_lo" value="${attr.min}"/>`);
+      lines.push(`${indent}    <upperValue xmi:type="uml:LiteralUnlimitedNatural" xmi:id="${attr.id}_up" value="${upper}"/>`);
+      if (attr.doc) {
+        lines.push(`${indent}    <ownedComment xmi:type="uml:Comment" xmi:id="${attr.id}_doc" body="${xmlEscape(attr.doc)}"/>`);
+      }
+      lines.push(`${indent}  </ownedAttribute>`);
+    }
+    lines.push(`${indent}</packagedElement>`);
+  }
+}
+
+function xmiId(path) {
+  return "id_" + path.replace(/[^a-zA-Z0-9]/g, "_");
+}
+
+function lastSegment(path) {
+  const parts = path.split(".");
+  return parts[parts.length - 1];
+}
+
+function xmlEscape(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }
 
 // ---- openEHR denormalization ----
