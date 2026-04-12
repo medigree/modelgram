@@ -59,8 +59,13 @@
             </tr>
             <tr>
               <td><code>xmi</code></td>
-              <td><code>papyrus</code> (default), <code>ea</code></td>
+              <td><code>ea</code> (default), <code>papyrus</code></td>
               <td>XMI flavor. Only used when <code>format=xmi</code>.</td>
+            </tr>
+            <tr>
+              <td><code>iso11179</code></td>
+              <td><code>true</code> (default), <code>false</code></td>
+              <td>Include ISO 11179-aligned annotations (ObjectClass / DataElement / Value Domain) as comments. See <a href="STANDARDS.md">STANDARDS.md</a>.</td>
             </tr>
             <tr>
               <td><code>view</code></td>
@@ -146,6 +151,12 @@
             <option value="ea" selected>OMG (Enterprise Architect)</option>
             <option value="papyrus">Eclipse UML2 (Papyrus)</option>
           </select>
+        </div>
+        <div class="option checkbox-option" id="iso11179-option">
+          <label>
+            <input type="checkbox" id="iso11179-check" checked>
+            ISO 11179 annotations
+          </label>
         </div>
         <div class="option">
           <label for="bg-input">Background</label>

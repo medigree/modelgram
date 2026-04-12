@@ -16,6 +16,8 @@ const datatypesCheck = document.getElementById("datatypes-check");
 const denormalizeCheck = document.getElementById("denormalize-check");
 const xmiFlavorSelect = document.getElementById("xmi-flavor-select");
 const xmiFlavorOption = document.getElementById("xmi-flavor-option");
+const iso11179Check = document.getElementById("iso11179-check");
+const iso11179Option = document.getElementById("iso11179-option");
 const fetchBtn = document.getElementById("fetch-btn");
 const renderBtn = document.getElementById("render-btn");
 const errorMsg = document.getElementById("error-msg");
@@ -39,12 +41,18 @@ const plantumlLink = document.getElementById("plantuml-link");
   const datatypes = params.get("datatypes");
   const denormalize = params.get("denormalize");
   const xmiFlavor = params.get("xmi");
+  const iso11179 = params.get("iso11179");
 
   if (format && ["svg", "png", "txt", "xmi"].includes(format)) {
     formatSelect.value = format;
   }
   if (xmiFlavor && ["papyrus", "ea"].includes(xmiFlavor)) {
     xmiFlavorSelect.value = xmiFlavor;
+  }
+  if (iso11179 === "false" || iso11179 === "0") {
+    iso11179Check.checked = false;
+  } else if (iso11179 === "true" || iso11179 === "1") {
+    iso11179Check.checked = true;
   }
   if (bg) {
     bgInput.value = bg.startsWith("#") ? bg : `#${bg}`;
@@ -83,10 +91,12 @@ urlInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") fetchAndRender();
 });
 
-// Show/hide XMI flavor selector and update button caption based on format
+// Show/hide XMI options and update button caption based on format
 function syncFormatUI() {
   const isXmi = formatSelect.value === "xmi";
   xmiFlavorOption.style.display = isXmi ? "" : "none";
+  // ISO 11179 is visible for any UML output (XMI + PlantUML-rendered diagrams)
+  iso11179Option.style.display = "";
   renderBtn.textContent = isXmi ? "Export XMI" : "Render from JSON";
   fetchBtn.textContent = isXmi ? "Fetch & Export" : "Fetch & Render";
 }
@@ -156,6 +166,7 @@ function render(fhirJson) {
     datatypes: datatypesCheck.checked,
     denormalize: denormalizeCheck.checked,
     xmiFlavor: xmiFlavorSelect.value,
+    iso11179: iso11179Check.checked,
   };
   const format = formatSelect.value; // svg | png | txt | xmi
 
@@ -242,9 +253,12 @@ function fhirToPlantUML(fhirJson, options = {}) {
     `skinparam ClassBackgroundColor ${options.bg || "#B5E8F7"}`,
     "skinparam linetype polyline",
     "hide circle",
-    "hide stereotype",
+    // ISO 11179 mode shows stereotypes; otherwise hide them
+    options.iso11179 ? "" : "hide stereotype",
     "",
-    `class "${classTitle}" as ${fhirJson.name} {`,
+    options.iso11179
+      ? `class "${classTitle}" as ${fhirJson.name} <<ObjectClass>> {`
+      : `class "${classTitle}" as ${fhirJson.name} {`,
   ];
 
   // Build a set of differential paths for snapshot mode styling
@@ -348,6 +362,10 @@ function fhirToXMI(fhirJson, options = {}) {
       typeName = classes.get(el.path).name;
     }
 
+    // ISO 11179 role — complex element (has children) → ObjectClass, otherwise DataElement
+    const isComplex = classes.has(el.path);
+    const valueSetBinding = el.binding && el.binding.valueSet;
+
     parentClass.attrs.push({
       id: xmiId(el.path) + "_attr",
       name: attrName,
@@ -355,35 +373,38 @@ function fhirToXMI(fhirJson, options = {}) {
       min: el.min !== undefined ? el.min : 0,
       max: el.max || "1",
       doc: el.short || el.definition || "",
+      iso11179Role: isComplex ? "ObjectClass" : "DataElement",
+      valueDomain: valueSetBinding || "",
     });
   }
 
   // Emit XMI — two flavors: Papyrus (Eclipse UML2) or EA (OMG UML 2.1)
+  const emitOptions = { iso11179: options.iso11179 };
   return options.xmiFlavor === "papyrus"
-    ? emitXmiPapyrus(modelName, rootId, classes)
-    : emitXmiEA(modelName, rootId, classes);
+    ? emitXmiPapyrus(modelName, rootId, classes, emitOptions)
+    : emitXmiEA(modelName, rootId, classes, emitOptions);
 }
 
 // Papyrus / Eclipse UML2 — uml:Model as document root
-function emitXmiPapyrus(modelName, rootId, classes) {
+function emitXmiPapyrus(modelName, rootId, classes, opts) {
   const lines = [];
   lines.push('<?xml version="1.0" encoding="UTF-8"?>');
   lines.push('<uml:Model xmi:version="20131001" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" xmlns:uml="http://www.eclipse.org/uml2/5.0.0/UML" ' +
     `xmi:id="${rootId}_model" name="${xmlEscape(modelName)}">`);
-  emitClasses(lines, classes, "  ");
+  emitClasses(lines, classes, "  ", opts);
   lines.push(`</uml:Model>`);
   return lines.join("\n");
 }
 
 // Enterprise Architect — OMG UML 2.1, xmi:XMI wrapper, explicit Package
-function emitXmiEA(modelName, rootId, classes) {
+function emitXmiEA(modelName, rootId, classes, opts) {
   const lines = [];
   lines.push('<?xml version="1.0" encoding="UTF-8"?>');
   lines.push('<xmi:XMI xmi:version="2.1" xmlns:xmi="http://schema.omg.org/spec/XMI/2.1" xmlns:uml="http://schema.omg.org/spec/UML/2.1">');
   lines.push(`  <xmi:Documentation exporter="Modelgram" exporterVersion="1.0"/>`);
   lines.push(`  <uml:Model xmi:type="uml:Model" xmi:id="${rootId}_model" name="EA_Model" visibility="public">`);
   lines.push(`    <packagedElement xmi:type="uml:Package" xmi:id="${rootId}_pkg" name="${xmlEscape(modelName)}" visibility="public">`);
-  emitClasses(lines, classes, "      ");
+  emitClasses(lines, classes, "      ", opts);
   lines.push(`    </packagedElement>`);
   lines.push(`  </uml:Model>`);
   lines.push(`</xmi:XMI>`);
@@ -391,9 +412,13 @@ function emitXmiEA(modelName, rootId, classes) {
 }
 
 // Shared class emitter with configurable indentation
-function emitClasses(lines, classes, indent) {
+function emitClasses(lines, classes, indent, opts = {}) {
+  const withIso = !!opts.iso11179;
   for (const cls of classes.values()) {
     lines.push(`${indent}<packagedElement xmi:type="uml:Class" xmi:id="${cls.id}" name="${xmlEscape(cls.name)}">`);
+    if (withIso) {
+      lines.push(`${indent}  <ownedComment xmi:type="uml:Comment" xmi:id="${cls.id}_iso" body="ISO 11179 role: ObjectClass"/>`);
+    }
     for (const attr of cls.attrs) {
       const upper = attr.max === "*" ? "*" : String(attr.max);
       lines.push(`${indent}  <ownedAttribute xmi:id="${attr.id}" name="${xmlEscape(attr.name)}" visibility="public">`);
@@ -401,6 +426,12 @@ function emitClasses(lines, classes, indent) {
       lines.push(`${indent}    <upperValue xmi:type="uml:LiteralUnlimitedNatural" xmi:id="${attr.id}_up" value="${upper}"/>`);
       if (attr.doc) {
         lines.push(`${indent}    <ownedComment xmi:type="uml:Comment" xmi:id="${attr.id}_doc" body="${xmlEscape(attr.doc)}"/>`);
+      }
+      if (withIso) {
+        const parts = [`ISO 11179 role: ${attr.iso11179Role}`];
+        if (attr.type) parts.push(`Property type: ${attr.type}`);
+        if (attr.valueDomain) parts.push(`Value Domain: ${attr.valueDomain}`);
+        lines.push(`${indent}    <ownedComment xmi:type="uml:Comment" xmi:id="${attr.id}_iso" body="${xmlEscape(parts.join(" | "))}"/>`);
       }
       lines.push(`${indent}  </ownedAttribute>`);
     }
