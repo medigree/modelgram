@@ -365,11 +365,15 @@ function fhirToXMI(fhirJson, options = {}) {
     // ISO 11179 role — complex element (has children) → ObjectClass, otherwise DataElement
     const isComplex = classes.has(el.path);
     const valueSetBinding = el.binding && el.binding.valueSet;
+    // If the attribute's type is a nested class in this model, reference it so
+    // tools (Papyrus/EA) can draw the composition relationship.
+    const typeClassId = isComplex ? classes.get(el.path).id : null;
 
     parentClass.attrs.push({
       id: xmiId(el.path) + "_attr",
       name: attrName,
       type: typeName,
+      typeClassId,
       min: el.min !== undefined ? el.min : 0,
       max: el.max || "1",
       doc: el.short || el.definition || "",
@@ -414,6 +418,8 @@ function emitXmiEA(modelName, rootId, classes, opts) {
 // Shared class emitter with configurable indentation
 function emitClasses(lines, classes, indent, opts = {}) {
   const withIso = !!opts.iso11179;
+  const associations = [];
+
   for (const cls of classes.values()) {
     lines.push(`${indent}<packagedElement xmi:type="uml:Class" xmi:id="${cls.id}" name="${xmlEscape(cls.name)}">`);
     if (withIso) {
@@ -421,7 +427,12 @@ function emitClasses(lines, classes, indent, opts = {}) {
     }
     for (const attr of cls.attrs) {
       const upper = attr.max === "*" ? "*" : String(attr.max);
-      lines.push(`${indent}  <ownedAttribute xmi:id="${attr.id}" name="${xmlEscape(attr.name)}" visibility="public">`);
+      // When the attribute's type is a nested class in this model, mark the
+      // attribute as a composition and reference the target class via `type=...`
+      const isComposite = !!attr.typeClassId;
+      const typeAttr = isComposite ? ` type="${attr.typeClassId}"` : "";
+      const aggAttr = isComposite ? ` aggregation="composite"` : "";
+      lines.push(`${indent}  <ownedAttribute xmi:id="${attr.id}" name="${xmlEscape(attr.name)}" visibility="public"${typeAttr}${aggAttr}>`);
       lines.push(`${indent}    <lowerValue xmi:type="uml:LiteralInteger" xmi:id="${attr.id}_lo" value="${attr.min}"/>`);
       lines.push(`${indent}    <upperValue xmi:type="uml:LiteralUnlimitedNatural" xmi:id="${attr.id}_up" value="${upper}"/>`);
       if (attr.doc) {
@@ -434,7 +445,30 @@ function emitClasses(lines, classes, indent, opts = {}) {
         lines.push(`${indent}    <ownedComment xmi:type="uml:Comment" xmi:id="${attr.id}_iso" body="${xmlEscape(parts.join(" | "))}"/>`);
       }
       lines.push(`${indent}  </ownedAttribute>`);
+
+      // Record the composition so we can emit an Association at package level
+      if (isComposite) {
+        associations.push({
+          id: attr.id + "_assoc",
+          ownerEnd: attr.id,      // the owned attribute on the parent (composite end)
+          targetEnd: attr.id + "_end",
+          targetClass: attr.typeClassId,
+          name: attr.name,
+          parentClass: cls.id,
+        });
+      }
     }
+    lines.push(`${indent}</packagedElement>`);
+  }
+
+  // Emit Association elements for each composition so diagrams draw the line
+  for (const a of associations) {
+    lines.push(`${indent}<packagedElement xmi:type="uml:Association" xmi:id="${a.id}" memberEnd="${a.ownerEnd} ${a.targetEnd}">`);
+    // Owned end on the parent side (the child-class side, navigable back to parent)
+    lines.push(`${indent}  <ownedEnd xmi:id="${a.targetEnd}" type="${a.parentClass}" association="${a.id}">`);
+    lines.push(`${indent}    <lowerValue xmi:type="uml:LiteralInteger" xmi:id="${a.targetEnd}_lo" value="0"/>`);
+    lines.push(`${indent}    <upperValue xmi:type="uml:LiteralUnlimitedNatural" xmi:id="${a.targetEnd}_up" value="1"/>`);
+    lines.push(`${indent}  </ownedEnd>`);
     lines.push(`${indent}</packagedElement>`);
   }
 }
